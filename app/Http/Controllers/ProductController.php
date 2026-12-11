@@ -1,122 +1,106 @@
 <?php
 
-namespace App\Http\Controllers\Admin;
+namespace App\Http\Controllers;
 
-use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Product;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Illuminate\View\View;
 
 class ProductController extends Controller
 {
-    public function index(): View
+    public function index(Request $request)
     {
-        $products = Product::latest()->get();
-        $categories = class_exists(Category::class) ? Category::orderBy('name')->get() : collect();
+        $search = trim((string) $request->query('search', ''));
 
-        return view('admin.products', compact('products', 'categories'));
+        $products = Product::query()
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($q) use ($search) {
+                    $q->where('name', 'like', '%' . $search . '%')
+                      ->orWhere('description', 'like', '%' . $search . '%');
+                });
+            })
+            ->latest()
+            ->paginate(10);
+
+        return view('admin.products.index', compact('products', 'search'));
     }
 
-    public function store(Request $request): RedirectResponse
+    public function create()
+    {
+        $categories = Category::orderBy('name')->get();
+        return view('admin.products.create', compact('categories'));
+    }
+
+    public function store(Request $request)
     {
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'price' => ['required', 'numeric', 'min:0'],
-            'stock' => ['required', 'integer', 'min:0'],
-            'category_id' => ['nullable', 'integer'],
+            'category_id' => ['required', 'exists:categories,id'],
+            'name'        => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
+            'price'       => ['required', 'numeric', 'min:0'],
+            'stock'       => ['required', 'integer', 'min:0'],
+            'image'       => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
 
-        $data = $this->mapColumns(
-            $request,
-            $validated['name'],
-            (float) $validated['price'],
-            (int) $validated['stock'],
-            $validated['description'] ?? null
-        );
+        if ($request->hasFile('image')) {
+            $file = $request->file('image');
+            $filename = (Str::slug($validated['name']) ?: 'produk') . '-' . time() . '.' . $file->getClientOriginalExtension();
+            $validated['image'] = $file->storeAs('products', $filename, 'public');
+        }
 
-        Product::create($data);
+        Product::create($validated);
 
-        return redirect('/admin/products')->with('success', 'Barang berhasil ditambahkan.');
+        return redirect()
+            ->route('admin.products.index')
+            ->with('success', 'Produk berhasil ditambahkan.');
     }
 
-    public function edit(Product $product): View
+    public function edit(Product $product)
     {
-        $categories = class_exists(Category::class) ? Category::orderBy('name')->get() : collect();
-
-        return view('admin.product-edit', compact('product', 'categories'));
+        $categories = Category::orderBy('name')->get();
+        return view('admin.products.edit', compact('product', 'categories'));
     }
 
-    public function update(Request $request, Product $product): RedirectResponse
+    public function update(Request $request, Product $product)
     {
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'price' => ['required', 'numeric', 'min:0'],
-            'stock' => ['required', 'integer', 'min:0'],
-            'category_id' => ['nullable', 'integer'],
+            'category_id' => ['required', 'exists:categories,id'],
+            'name'        => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
+            'price'       => ['required', 'numeric', 'min:0'],
+            'stock'       => ['required', 'integer', 'min:0'],
+            'image'       => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
 
-        $data = $this->mapColumns(
-            $request,
-            $validated['name'],
-            (float) $validated['price'],
-            (int) $validated['stock'],
-            $validated['description'] ?? null,
-            $product
-        );
+        if ($request->hasFile('image')) {
+            if ($product->image && Storage::disk('public')->exists($product->image)) {
+                Storage::disk('public')->delete($product->image);
+            }
 
-        $product->update($data);
+            $file = $request->file('image');
+            $filename = (Str::slug($validated['name']) ?: 'produk') . '-' . time() . '.' . $file->getClientOriginalExtension();
+            $validated['image'] = $file->storeAs('products', $filename, 'public');
+        }
 
-        return redirect('/admin/products')->with('success', 'Data & stok barang berhasil diperbarui.');
+        $product->update($validated);
+
+        return redirect()
+            ->route('admin.products.index')
+            ->with('success', 'Produk berhasil diperbarui.');
     }
 
-    public function destroy(Product $product): RedirectResponse
+    public function destroy(Product $product)
     {
+        if ($product->image && Storage::disk('public')->exists($product->image)) {
+            Storage::disk('public')->delete($product->image);
+        }
+
         $product->delete();
 
-        return redirect('/admin/products')->with('success', 'Barang berhasil dihapus.');
-    }
-
-    private function mapColumns(Request $request, string $name, float $price, int $stock, ?string $description, ?Product $existing = null): array
-    {
-        $table = (new Product())->getTable();
-        $columns = Schema::getColumnListing($table);
-        $payload = [];
-
-        if (in_array('name', $columns, true)) {
-            $payload['name'] = $name;
-        } elseif (in_array('title', $columns, true)) {
-            $payload['title'] = $name;
-        }
-
-        if (in_array('slug', $columns, true) && !$existing) {
-            $payload['slug'] = Str::slug($name) . '-' . Str::lower(Str::random(5));
-        }
-
-        if (in_array('price', $columns, true)) {
-            $payload['price'] = $price;
-        }
-
-        foreach (['stock', 'qty', 'quantity'] as $stockCol) {
-            if (in_array($stockCol, $columns, true)) {
-                $payload[$stockCol] = $stock;
-                break;
-            }
-        }
-
-        if (in_array('description', $columns, true)) {
-            $payload['description'] = $description ?? '';
-        }
-
-        if ($request->filled('category_id') && in_array('category_id', $columns, true)) {
-            $payload['category_id'] = $request->integer('category_id');
-        }
-
-        return $payload;
+        return redirect()
+            ->route('admin.products.index')
+            ->with('success', 'Produk berhasil dihapus.');
     }
 }

@@ -18,7 +18,6 @@
 
             <div class="d-flex flex-wrap align-items-center gap-2">
                 <a href="{{ url('/admin/dashboard') }}" class="btn btn-outline-warning btn-sm">Dashboard</a>
-                <a href="{{ url('/admin/categories') }}" class="btn btn-outline-warning btn-sm">Kategori</a>
                 <a href="{{ url('/admin/products') }}" class="btn btn-outline-warning btn-sm">Produk</a>
                 <form method="POST" action="{{ url('/logout') }}" class="d-inline mb-0">
                     @csrf

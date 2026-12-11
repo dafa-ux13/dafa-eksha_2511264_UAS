@@ -13,20 +13,11 @@ class Product extends Model
     protected $fillable = [
         'category_id',
         'name',
-        'slug',
         'description',
         'price',
         'stock',
         'image',
     ];
-
-    protected function casts(): array
-    {
-        return [
-            'price' => 'integer',
-            'stock' => 'integer',
-        ];
-    }
 
     public function category(): BelongsTo
     {
